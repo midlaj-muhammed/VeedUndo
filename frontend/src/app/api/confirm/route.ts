@@ -1,44 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+import { ownerRequest } from "@/lib/owner";
+import { expiresAt } from "@/lib/utils";
 
 export async function POST(request: NextRequest) {
-  if (!supabaseUrl || !supabaseKey) {
-    return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
+  const owner = await ownerRequest(request);
+  if ("error" in owner) return owner.error;
+  const { db, listing } = owner;
+
+  if (listing.status !== "flagged") {
+    return NextResponse.json({ error: "Listing is not flagged" }, { status: 409 });
   }
 
-  const authHeader = request.headers.get("authorization");
-  if (!authHeader) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  // Clear old reports, or the next single report would hide the listing again
+  const { error: flagError } = await db.from("listing_flags").delete().eq("listing_id", listing.id);
+  if (flagError) return NextResponse.json({ error: flagError.message }, { status: 500 });
 
-  const token = authHeader.replace("Bearer ", "");
-  const supabase = createClient(supabaseUrl, supabaseKey);
-
-  const { data: { user }, error } = await supabase.auth.getUser(token);
-  if (error || !user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const { listing_id } = await request.json();
-
-  const { error: updateError } = await supabase
+  const { error } = await db
     .from("listings")
-    .update({
-      status: "active",
-      flag_count: 0,
-      renewed_at: new Date().toISOString(),
-      expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-    })
-    .eq("id", listing_id)
-    .eq("poster_email", user.email)
-    .eq("status", "flagged");
+    .update({ status: "active", flag_count: 0, renewed_at: new Date().toISOString(), expires_at: expiresAt(listing.listing_mode) })
+    .eq("id", listing.id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  if (updateError) {
-    return NextResponse.json({ error: updateError.message }, { status: 400 });
-  }
-
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ success: true });
 }

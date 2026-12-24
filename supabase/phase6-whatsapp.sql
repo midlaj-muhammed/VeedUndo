@@ -1,2 +1,2 @@
 -- Add WhatsApp number field to listings
-alter table listings add column poster_whatsapp text;
+alter table listings add column if not exists poster_whatsapp text;

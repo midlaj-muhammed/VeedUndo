@@ -5,6 +5,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+/** When a listing posted, renewed or confirmed now should expire: rent 10 days, sale 90. */
+export function expiresAt(mode: "rent" | "sell") {
+  return new Date(Date.now() + (mode === "sell" ? 90 : 10) * 24 * 60 * 60 * 1000).toISOString()
+}
+
 export function daysLeft(dateStr: string) {
   const d = new Date(dateStr)
   const now = new Date()

@@ -195,6 +195,10 @@ def _match_sub_district(location_text: str) -> str | None:
     return best_uid if best_score >= 1 else None
 
 
+# Matches CATEGORY_HOUSE_TYPES in the frontend; anything else is residential
+_CATEGORY = {"plot": "land", "farm_house": "land", "commercial": "commercial"}
+
+
 def insert_listings(listings: list[dict]) -> int:
     """Insert listings into Supabase. Returns count of successful inserts.
 
@@ -225,7 +229,7 @@ def insert_listings(listings: list[dict]) -> int:
             "house_type": listing.get("house_type") or "apartment",
             "listing_mode": listing_mode,
             "sub_district_id": sub_district_id,
-            "property_category": "residential",
+            "property_category": _CATEGORY.get(listing.get("house_type"), "residential"),
             "poster_type": "owner",
             "poster_email": "scraped@veedundo.com",
             "poster_phone": listing.get("phone"),

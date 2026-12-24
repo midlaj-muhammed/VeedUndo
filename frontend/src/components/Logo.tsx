@@ -13,12 +13,12 @@ export function Logo({
   return (
     <Link href="/" className={`flex items-center ${className}`}>
       <span
-        className={`${textSize} font-normal italic tracking-tight text-[var(--color-text)]`}
+        className={`${textSize} font-normal italic tracking-tight text-ink`}
         style={{ fontFamily: "var(--font-serif)" }}
       >
         Veed<span className="font-semibold not-italic">Undo</span>
       </span>
-      <span className="text-[var(--color-primary)] text-lg ml-0.5 -mt-2">.</span>
+      <span className="text-accent text-lg ml-0.5 -mt-2">.</span>
     </Link>
   );
 }

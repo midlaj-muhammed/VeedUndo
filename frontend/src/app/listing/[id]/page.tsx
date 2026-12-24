@@ -1,20 +1,24 @@
 import type { Metadata } from "next";
 import { createClient } from "@supabase/supabase-js";
 import ListingDetailClient from "@/components/ListingDetailClient";
-import { HOUSE_TYPE_LABELS, type HouseType } from "@/lib/types";
+import { notFound } from "next/navigation";
+import { HOUSE_TYPE_LABELS, LISTING_COLUMNS, type HouseType, type ListingWithLocation } from "@/lib/types";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
 
+// Listing text is user input: escape "<" so it cannot close the <script> tag
+const toScriptJson = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   const { data: listing } = await supabase
     .from("listings")
-    .select("*, sub_districts(*, districts(*))")
+    .select(`${LISTING_COLUMNS}, sub_districts(*, districts(*))`)
     .eq("id", id)
-    .single();
+    .single<ListingWithLocation>();
 
   if (!listing) return { title: "Listing not found" };
 
@@ -26,9 +30,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const title = isSell && listing.price
     ? `₹${listing.price.toLocaleString("en-IN")} ${houseType} in ${locationText} | For Sale`
     : `₹${listing.rent_min.toLocaleString("en-IN")}–${listing.rent_max.toLocaleString("en-IN")}/mo ${houseType} in ${locationText}`;
-  const description = listing.description || isSell
+  const description = listing.description || (isSell
     ? `${houseType} for sale in ${locationText}. ₹${listing.price?.toLocaleString("en-IN")} on VeedUndo.`
-    : `${houseType} for rent in ${locationText}. ₹${listing.rent_min.toLocaleString("en-IN")}–${listing.rent_max.toLocaleString("en-IN")} per month on VeedUndo.`;
+    : `${houseType} for rent in ${locationText}. ₹${listing.rent_min.toLocaleString("en-IN")}–${listing.rent_max.toLocaleString("en-IN")} per month on VeedUndo.`);
   const imageUrl = listing.image_urls?.[0];
 
   return {
@@ -55,9 +59,11 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const { data: listing } = await supabase
     .from("listings")
-    .select("*, sub_districts(*, districts(*))")
+    .select(`${LISTING_COLUMNS}, sub_districts(*, districts(*))`)
     .eq("id", id)
-    .single();
+    .single<ListingWithLocation>();
+
+  if (!listing) notFound();
 
   const houseType = HOUSE_TYPE_LABELS[listing.house_type as HouseType] || "Property";
   const locationText = listing.sub_districts ? (listing.sub_districts.districts ? `${listing.sub_districts.name}, ${listing.sub_districts.districts.name}` : listing.sub_districts.name) : "";
@@ -97,9 +103,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }} />
-      <ListingDetailClient initialListing={listing as any} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: toScriptJson(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: toScriptJson(breadcrumbLd) }} />
+      <ListingDetailClient initialListing={listing} />
     </>
   );
 }
