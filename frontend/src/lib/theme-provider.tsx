@@ -28,7 +28,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   // Read stored theme after mount (client-only)
   useEffect(() => {
-    const stored = localStorage.getItem("veedundo-theme") as Theme | null;
+    let stored: string | null = null;
+    try { stored = localStorage.getItem("veedundo-theme"); } catch {} // storage can be blocked
     if (stored === "light" || stored === "dark") {
       setTheme(stored);
       applyTheme(stored);
@@ -38,7 +39,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const toggle = useCallback(() => {
     setTheme((prev) => {
       const next = prev === "light" ? "dark" : "light";
-      localStorage.setItem("veedundo-theme", next);
+      try { localStorage.setItem("veedundo-theme", next); } catch {}
       applyTheme(next);
       return next;
     });

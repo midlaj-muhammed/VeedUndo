@@ -133,9 +133,9 @@ export default function ImageLightbox({ images, alt, initialIndex = 0, onClose }
       <div className="flex items-center justify-between px-4 py-3">
         <span className="text-sm text-white/70">{current + 1} / {images.length}</span>
         <div className="flex items-center gap-3">
-          <button aria-label="Zoom in" onClick={() => setScale((s) => clampScale(s + 0.5))} className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white text-lg cursor-pointer">+</button>
-          <button aria-label="Zoom out" onClick={() => setScale((s) => clampScale(s - 0.5))} className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white text-lg cursor-pointer">-</button>
-          <button aria-label="Close lightbox" onClick={onClose} className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white text-lg cursor-pointer">
+          <button aria-label="Zoom in" onClick={() => setScale((s) => clampScale(s + 0.5))} className="size-11 rounded-lg bg-white/10 flex items-center justify-center text-white text-lg cursor-pointer">+</button>
+          <button aria-label="Zoom out" onClick={() => setScale((s) => clampScale(s - 0.5))} className="size-11 rounded-lg bg-white/10 flex items-center justify-center text-white text-lg cursor-pointer">-</button>
+          <button aria-label="Close lightbox" onClick={onClose} className="size-11 rounded-lg bg-white/10 flex items-center justify-center text-white text-lg cursor-pointer">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -153,12 +153,12 @@ export default function ImageLightbox({ images, alt, initialIndex = 0, onClose }
         onClick={handleTap}
       >
         {current > 0 && (
-          <button onClick={(e) => { e.stopPropagation(); goPrev(); }} className="absolute left-2 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-white cursor-pointer">
+          <button onClick={(e) => { e.stopPropagation(); goPrev(); }} className="absolute left-2 top-1/2 -translate-y-1/2 z-10 size-11 rounded-lg bg-white/20 flex items-center justify-center text-white cursor-pointer">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
           </button>
         )}
         {current < images.length - 1 && (
-          <button onClick={(e) => { e.stopPropagation(); goNext(); }} className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-white cursor-pointer">
+          <button onClick={(e) => { e.stopPropagation(); goNext(); }} className="absolute right-2 top-1/2 -translate-y-1/2 z-10 size-11 rounded-lg bg-white/20 flex items-center justify-center text-white cursor-pointer">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
           </button>
         )}

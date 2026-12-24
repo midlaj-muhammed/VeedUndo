@@ -1,48 +1,50 @@
 # VeedUndo Design System
 
-## Color Palette
+Clean, warm, phone-first. Tokens live in `frontend/src/app/globals.css`.
 
-### Light Theme
-- Background: `#FFF7ED` (warm cream)
-- Surface: `#FFFFFF` (white cards)
-- Primary: `#EA580C` (burnt orange)
-- Primary hover: `#C2410C` (dark orange)
-- Text: `#0F172A` (near-black slate)
-- Text muted: `#64748B` (slate gray)
-- Border: `#FCEAE1` (warm peach)
-- Destructive: `#DC2626` (red)
-- Success: `#10B981` (green)
+## Colour
 
-### Dark Theme
-- Background: `#0F172A` (dark slate)
-- Surface: `#1E293B` (elevated slate)
-- Primary: `#F97316` (orange)
-- Text: `#F8FAFC` (white)
-- Border: `#334155` (slate border)
+Tailwind names (`bg-surface`, `text-soft`, `border-line`) map to these.
 
-## Typography
-- Font: Inter (Google Fonts, variable)
-- Scale: text-xs(12) → text-sm(14) → text-base(16) → text-lg(18) → text-xl(20) → text-2xl(24) → text-3xl(30) → text-4xl(36) → text-5xl(48) → text-6xl(60)
-- Heading weight: font-bold (700)
-- Body weight: default (400)
-- Label weight: font-medium (500)
+| Token | Light | Dark |
+|---|---|---|
+| canvas | `#FAF6F0` | `#151210` |
+| surface | `#FFFFFF` | `#1F1B18` |
+| ink | `#1C1917` | `#F5F0E8` |
+| soft (muted text) | `#57534E` | `#B8AFA3` |
+| line | `#E8DFD3` | `#35302A` |
+| wash | `#F2EBE1` | `#2A2521` |
+| accent / on-accent | `#C2410C` / `#FFFFFF` | `#F97316` / `#1C1917` |
+| danger | `#B91C1C` | `#FCA5A5` |
+| ok | `#166534` | `#86EFAC` |
+
+WhatsApp buttons use `#15803D` with white text.
+
+## Type
+
+- Newsreader for `h1`, `h2` and prices (`.price`).
+- Plus Jakarta Sans for everything else. 16px base; inputs stay 16px so iOS does not zoom.
+
+## Shape
+
+- Controls 8px radius, cards 12px. No pill shapes.
+- Hairline borders, almost no shadow.
+- Widths: 5xl browse, 3xl listing and My homes, 2xl post and account, md sign-in.
+
+## Navigation
+
+Flat, full-width, square bars. Top bar 56px with a sliding accent underline from 640px.
+Below that, a bottom bar: Home, Post, My homes, Account. The listing page replaces it with the contact bar.
 
 ## Components
-- Cards: rounded-2xl, border, bg-surface
-- Buttons: rounded-full (primary), rounded-lg (secondary)
-- Badges: rounded-full pills with alpha backgrounds
-- Form inputs: rounded-xl, border, bg-surface
-- Skeleton loading: shimmer animation
 
-## Layout
-- Max widths: 6xl (browse), 4xl (dashboard), 3xl (detail), 2xl (post), md (auth)
-- Grid: sm:grid-cols-2 lg:grid-cols-3
-- Spacing: 4px increments, 16px dominant
-- Footer: sticky bottom via mt-auto
+`.btn` (`-primary`, `-destructive`, `-lg`), `.icon-btn`, `.card` (`.card-lift`), `.input`, `.label`,
+`.seg` and `.chip` (selected state is `aria-pressed`), `.badge`, `.note`, `.text-link`, `.skeleton`, and `<Sheet>`
+(native modal dialog; bottom sheet on phones).
 
-## Animations
-- Transitions: 150ms ease-out
-- Card hover: shadow-lg + border color
-- Image zoom: scale-105, 300ms
-- Press effect: scale-0.97, 100ms
-- Reduced motion: disable all animations
+Controls are at least 44px tall; primary actions 52px.
+
+## Motion
+
+CSS only. 150ms press and hover, 250ms navigation underline, 350ms sheet and card entrance
+(`cubic-bezier(.2,.8,.2,1)`), heart pop on save. All off under `prefers-reduced-motion`.

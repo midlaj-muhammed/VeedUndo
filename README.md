@@ -66,6 +66,7 @@ Add `http://localhost:3000/auth/callback` to your Supabase **Authentication > UR
 
 ```bash
 supabase/test/run.sh   # database permissions and triggers, needs Docker
+cd frontend && npm run e2e   # screens at phone width, needs Docker and Google Chrome
 ```
 
 ## Features

@@ -1,68 +1,96 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { MapPin, SearchX } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { LISTING_COLUMNS, type ListingWithLocation, type District } from "@/lib/types";
+import { searchTerms } from "@/lib/format";
 import { getRecentlyViewed } from "@/lib/utils";
-import BrowseFilters from "@/components/BrowseFilters";
-import ListingCard, { ListingCardSkeleton } from "@/components/ListingCard";
-import Navbar from "@/components/Navbar";
+import BrowseFilters, { EMPTY_FILTERS, type Filters } from "@/components/BrowseFilters";
+import ListingCard, { ListingCardSkeleton, gridClass } from "@/components/ListingCard";
 
-export default function Home() {
+const PAGE_SIZE = 20;
+const DISTRICT_KEY = "veedundo-district";
+
+// Storage can be blocked; the district is only a convenience
+const rememberedDistrict = () => { try { return localStorage.getItem(DISTRICT_KEY) || ""; } catch { return ""; } };
+const rememberDistrict = (id: string) => { try { localStorage.setItem(DISTRICT_KEY, id); } catch {} };
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "VeedUndo",
+  url: "https://veedundo.com",
+  description: "Kerala's complete property marketplace. Buy, sell, or rent houses, apartments, plots, and commercial spaces directly from owners.",
+  potentialAction: {
+    "@type": "SearchAction",
+    target: "https://veedundo.com/?q={search_term_string}",
+    "query-input": "required name=search_term_string",
+  },
+};
+
+function Browse() {
+  const params = useSearchParams();
   const [listings, setListings] = useState<ListingWithLocation[]>([]);
   const [districts, setDistricts] = useState<District[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [recentListings, setRecentListings] = useState<ListingWithLocation[]>([]);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
-  const [filters, setFilters] = useState({ listingMode: "", propertyCategory: "", districtId: "", subDistrictId: "", rentRange: "", priceRange: "", houseType: "", posterType: "", source: "", search: "", sort: "" });
-  const PAGE_SIZE = 20;
+  // null until the URL and the remembered district have been read
+  const [filters, setFilters] = useState<Filters | null>(null);
+  const request = useRef(0);
+  const written = useRef<string | null>(null); // the query string this page last put in the URL
+
+  useEffect(() => {
+    if (params.toString() === written.current) return;
+    written.current = params.toString();
+    const fromUrl = Object.fromEntries([...params].filter(([key]) => key in EMPTY_FILTERS));
+    const districtId = Object.keys(fromUrl).length ? "" : rememberedDistrict();
+    setFilters({ ...EMPTY_FILTERS, districtId, ...fromUrl });
+  }, [params]);
 
   useEffect(() => {
     supabase.from("districts").select("*").order("name").then(({ data }) => { if (data) setDistricts(data); });
-    // Fetch recently viewed listings
     const recentIds = getRecentlyViewed();
     if (recentIds.length > 0) {
       supabase.from("listings").select(`${LISTING_COLUMNS}, sub_districts!inner(*, districts!inner(*))`).in("id", recentIds).eq("status", "active").then(({ data }) => {
-        if (data) {
-          const ordered = recentIds.map(id => data.find(l => l.id === id)).filter(Boolean) as unknown as ListingWithLocation[];
-          setRecentListings(ordered);
-        }
+        if (data) setRecentListings(recentIds.map((id) => data.find((l) => (l as unknown as ListingWithLocation).id === id)).filter(Boolean) as unknown as ListingWithLocation[]);
       });
     }
   }, []);
 
   useEffect(() => {
+    if (!filters) return;
     setLoading(true);
     setError("");
-    setHasMore(true);
-    fetchListings(0);
+    fetchListings(filters, 0);
   }, [filters]);
 
-  async function fetchListings(offset: number) {
+  async function fetchListings(f: Filters, offset: number) {
+    const current = ++request.current;
     const cutoffISO = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     let query = supabase.from("listings").select(`${LISTING_COLUMNS}, sub_districts!inner(*, districts!inner(*))`).or(`status.eq.active,and(status.eq.rented,rented_at.gte.${cutoffISO})`);
-    if (filters.listingMode) query = query.eq("listing_mode", filters.listingMode);
-    if (filters.propertyCategory) query = query.eq("property_category", filters.propertyCategory);
-    if (filters.subDistrictId) query = query.eq("sub_district_id", filters.subDistrictId);
-    else if (filters.districtId) query = query.eq("sub_districts.district_id", filters.districtId);
-    if (filters.source === "scraped") query = query.eq("source", "scraped");
-    else if (filters.source === "user") query = query.is("source", null);
-    if (filters.houseType) query = query.eq("house_type", filters.houseType);
-    if (filters.posterType) query = query.eq("poster_type", filters.posterType);
-    if (filters.rentRange) { const [min, max] = filters.rentRange.split("-").map(Number); query = query.gte("rent_max", min).lte("rent_min", max); }
-    if (filters.priceRange) { const [min, max] = filters.priceRange.split("-").map(Number); query = query.gte("price", min).lte("price", max); }
-    if (filters.search) {
-      const tsQuery = filters.search.split(/\s+/).filter(Boolean).map(w => `${w}:*`).join(" & ");
-      query = query.or(`description_tsv.fts.${tsQuery},description.ilike.%${filters.search}%`);
-    }
-    const sortCol = filters.sort === "price_asc" || filters.sort === "price_desc" ? "price" : "created_at";
-    query = query.order(sortCol, { ascending: filters.sort === "price_asc", nullsFirst: filters.sort.startsWith("price") ? false : undefined });
-    query = query.range(offset, offset + PAGE_SIZE - 1);
-    const { data, error: err } = await query;
-    if (err) { console.error("Supabase query error:", err.message, err.details, err.hint); setError("Failed to load listings."); setListings([]); }
+    if (f.listingMode) query = query.eq("listing_mode", f.listingMode);
+    if (f.propertyCategory) query = query.eq("property_category", f.propertyCategory);
+    if (f.subDistrictId) query = query.eq("sub_district_id", f.subDistrictId);
+    else if (f.districtId) query = query.eq("sub_districts.district_id", f.districtId);
+    if (f.source === "scraped") query = query.eq("source", "scraped");
+    else if (f.source === "user") query = query.is("source", null);
+    if (f.houseType) query = query.eq("house_type", f.houseType);
+    if (f.posterType) query = query.eq("poster_type", f.posterType);
+    if (f.rentRange) { const [min, max] = f.rentRange.split("-").map(Number); query = query.gte("rent_max", min).lte("rent_min", max); }
+    if (f.priceRange) { const [min, max] = f.priceRange.split("-").map(Number); query = query.gte("price", min).lte("price", max); }
+    const terms = searchTerms(f.search);
+    if (terms.length) query = query.or(`description_tsv.fts.${terms.map((t) => `${t}:*`).join(" & ")},description.ilike.%${terms.join(" ")}%`);
+    const byPrice = f.sort.startsWith("price");
+    query = query.order(byPrice ? "price" : "created_at", { ascending: f.sort === "price_asc", nullsFirst: byPrice ? false : undefined });
+    const { data, error: err } = await query.range(offset, offset + PAGE_SIZE - 1);
+    if (current !== request.current) return; // a newer search has started
+    if (err) { console.error("Supabase query error:", err.message, err.details, err.hint); setError("Failed to load listings."); setListings([]); setHasMore(false); }
     else {
       const rows = (data as unknown as ListingWithLocation[]) || [];
       setListings(offset === 0 ? rows : (prev) => [...prev, ...rows]);
@@ -72,89 +100,81 @@ export default function Home() {
     setLoadingMore(false);
   }
 
-  return (
-    <div className="flex flex-col min-h-dvh">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "WebSite",
-            name: "VeedUndo",
-            url: "https://veedundo.com",
-            description: "Kerala's complete property marketplace. Buy, sell, or rent houses, apartments, plots, and commercial spaces directly from owners.",
-            potentialAction: {
-              "@type": "SearchAction",
-              target: "https://veedundo.com/?q={search_term_string}",
-              "query-input": "required name=search_term_string",
-            },
-          }),
-        }}
-      />
-      <Navbar />
-      {/* Hero — Editorial Luxury, macro-whitespace */}
-      <header className="hero-gradient">
-        <div className="max-w-5xl mx-auto px-6 pt-20 pb-24 sm:pt-28 sm:pb-32 lg:pt-36 lg:pb-40">
-          <div className="max-w-3xl">
-            <p className="text-[11px] font-semibold tracking-[0.25em] uppercase text-[var(--color-primary)] mb-6">Kerala Property Marketplace</p>
-            <h1 className="text-5xl sm:text-6xl lg:text-[5.5rem] font-bold text-[var(--color-text)] mb-6 leading-[0.9] tracking-[-0.03em]">
-              Find your next
-              <br />
-              <span style={{ fontFamily: "var(--font-serif)" }} className="italic font-normal leading-[1.05] text-[var(--color-primary)]">home.</span>
-            </h1>
-            <p className="text-lg sm:text-xl text-[var(--color-text-muted)] max-w-lg mb-10 leading-relaxed">
-              Buy, sell, or rent properties across Kerala. Direct from owners and builders.
-            </p>
-            <div className="flex items-center gap-4">
-              <Link href="/post" className="press-effect btn btn-primary text-[15px] px-7 py-3">
-                Post a Listing
-              </Link>
-              <a href="#listings" className="press-effect btn btn-secondary text-[15px] px-7 py-3">
-                Browse
-              </a>
-            </div>
-          </div>
-        </div>
-      </header>
+  function change(next: Filters) {
+    if (next.districtId !== filters?.districtId) {
+      next = { ...next, subDistrictId: "" };
+      rememberDistrict(next.districtId);
+    }
+    setFilters(next);
+    // Keep the URL in step so sign-in, reload and share return to the same results
+    const query = new URLSearchParams(Object.entries(next).filter(([, v]) => v)).toString();
+    written.current = query;
+    window.history.replaceState(null, "", query ? `?${query}` : "/");
+  }
 
-      <main id="listings" className="flex-1 max-w-5xl mx-auto w-full px-6 py-16 sm:py-24">
-        {/* Recently Viewed */}
-        {recentListings.length > 0 && !filters.search && !filters.districtId && !filters.subDistrictId && !filters.rentRange && !filters.priceRange && !filters.houseType && !filters.posterType && (
-          <div className="mb-12">
-            <h2 className="text-lg font-semibold text-[var(--color-text)] mb-4">Recently Viewed</h2>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{recentListings.map((l) => <ListingCard key={l.id} listing={l} />)}</div>
-          </div>
-        )}
-        <BrowseFilters districts={districts} filters={filters} onChange={setFilters} />
-        {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 6 }).map((_, i) => <ListingCardSkeleton key={i} />)}</div>
-        ) : error ? (
-          <div className="text-center py-16"><p className="text-[var(--color-destructive)] mb-2">{error}</p><button onClick={() => window.location.reload()} className="text-sm text-[var(--color-primary)] hover:underline min-h-[44px]">Try again</button></div>
-        ) : listings.length === 0 ? (
-          <div className="text-center py-16 bg-[var(--color-surface)] rounded-2xl border border-[var(--color-border)]">
-            <svg className="w-16 h-16 mx-auto mb-4 text-[var(--color-text-dim)]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M2.25 21h19.5m-18-18v18m10.5-18v18m6-13.5V21M6.75 6.75h.75m-.75 3h.75m-.75 3h.75m3-6h.75m-.75 3h.75m-.75 3h.75M6.75 21v-3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21M3 3h12m-.75 4.5H21m-3.75 3h.008v.008h-.008V10.5zm0 3h.008v.008h-.008V13.5zm0 3h.008v.008h-.008V16.5z" /></svg>
-            <p className="text-lg font-medium mb-1">No listings here yet</p>
-            <p className="text-sm text-[var(--color-text-muted)] mb-4">Be the first to post a property in this area.</p>
-            <Link href="/post" className="press-effect inline-block rounded-md bg-[var(--color-primary)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--color-primary-dark)] min-h-[44px]">Post a Listing</Link>
-          </div>
-        ) : (
-          <>
-            <p className="text-sm text-[var(--color-text-muted)] mb-4">{listings.length} listing{listings.length !== 1 ? "s" : ""} found</p>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{listings.map((l) => <ListingCard key={l.id} listing={l} />)}</div>
-            {hasMore && (
-              <div className="flex justify-center mt-6">
-                <button
-                  onClick={() => { setLoadingMore(true); fetchListings(listings.length); }}
-                  disabled={loadingMore}
-                  className="rounded-full border border-[var(--color-border)] px-6 py-2.5 text-sm font-medium text-[var(--color-text)] hover:border-[var(--color-primary-light)] hover:text-[var(--color-primary)] transition-colors disabled:opacity-50 min-h-[40px]"
-                >
-                  {loadingMore ? "Loading..." : "Load more"}
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </main>
-    </div>
+  const f = filters ?? EMPTY_FILTERS;
+  const district = districts.find((d) => d.id === f.districtId);
+  const filtered = Object.entries(f).some(([key, value]) => key !== "sort" && key !== "districtId" && value);
+
+  return (
+    <main id="listings" className="mx-auto w-full max-w-5xl flex-1 px-5 py-6 sm:py-10">
+      <h1>Homes {district ? `in ${district.name}` : "across Kerala"}</h1>
+      <label className="mb-4 mt-3 flex items-center gap-2 sm:max-w-xs">
+        <MapPin className="size-5 shrink-0 text-accent" aria-hidden="true" />
+        <span className="sr-only">District</span>
+        <select aria-label="District" className="input font-semibold" value={f.districtId} onChange={(e) => change({ ...f, districtId: e.target.value })}>
+          <option value="">All districts</option>
+          {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </label>
+
+      <BrowseFilters districts={districts} filters={f} onChange={change} />
+
+      {loading ? (
+        <div className={gridClass}>{Array.from({ length: 6 }).map((_, i) => <ListingCardSkeleton key={i} />)}</div>
+      ) : error ? (
+        <div className="py-16 text-center">
+          <p className="text-danger">{error}</p>
+          <button type="button" onClick={() => window.location.reload()} className="text-link">Try again</button>
+        </div>
+      ) : listings.length === 0 ? (
+        <div className="card rise px-5 py-14 text-center">
+          <SearchX className="mx-auto mb-3 size-10 text-soft" aria-hidden="true" />
+          <h2>No homes here yet</h2>
+          <p className="mb-5 mt-1 text-sm text-soft">Try another district or fewer filters.</p>
+          <Link href="/post" className="btn btn-primary">Post your home</Link>
+        </div>
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-soft">{listings.length} home{listings.length !== 1 ? "s" : ""}{hasMore ? " shown" : ""}</p>
+          <div className={gridClass}>{listings.map((l, i) => <ListingCard key={l.id} listing={l} index={i} />)}</div>
+          {hasMore && (
+            <div className="mt-8 flex justify-center">
+              <button type="button" className="btn" disabled={loadingMore} onClick={() => { setLoadingMore(true); fetchListings(f, listings.length); }}>
+                {loadingMore ? "Loading..." : "Load more"}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {recentListings.length > 0 && !filtered && (
+        <section className="mt-12">
+          <h2 className="mb-4">Recently viewed</h2>
+          <div className={gridClass}>{recentListings.map((l, i) => <ListingCard key={l.id} listing={l} index={i} />)}</div>
+        </section>
+      )}
+    </main>
+  );
+}
+
+export default function Home() {
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <Suspense fallback={<main className="mx-auto w-full max-w-5xl flex-1 px-5 py-6"><h1>Homes across Kerala</h1></main>}>
+        <Browse />
+      </Suspense>
+    </>
   );
 }

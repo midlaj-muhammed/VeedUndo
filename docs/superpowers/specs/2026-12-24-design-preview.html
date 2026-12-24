@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VeedUndo design preview (sample data)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root { --bg:#FAF6F0; --surface:#FFF; --ink:#1C1917; --muted:#57534E; --line:#E8DFD3; --accent:#C2410C; --on:#FFF; --ease:cubic-bezier(.2,.8,.2,1); }
+  .dark { --bg:#151210; --surface:#1F1B18; --ink:#F5F0E8; --muted:#B8AFA3; --line:#35302A; --accent:#F97316; --on:#1C1917; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font:16px/1.5 'Plus Jakarta Sans',system-ui,sans-serif; background:var(--bg); color:var(--ink); transition:background .25s,color .25s; }
+  h1,h2,.price,.logo { font-family:Newsreader,Georgia,serif; font-weight:600; letter-spacing:-.01em; }
+  button,a { font:inherit; color:inherit; cursor:pointer; text-decoration:none; }
+
+  /* Top bar: flat, full width, square */
+  .top { position:sticky; top:0; z-index:5; height:56px; background:var(--surface); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:28px; padding:0 20px; }
+  .logo { font-size:22px; } .logo b { color:var(--accent); }
+  .links { display:flex; position:relative; height:100%; }
+  .links button { width:104px; border:0; background:none; color:var(--muted); font-size:14px; font-weight:600; }
+  .links button.on { color:var(--ink); }
+  .links i { position:absolute; bottom:-1px; left:0; width:104px; height:2px; background:var(--accent); transition:transform .25s var(--ease); }
+  .spacer { flex:1; }
+  .btn { min-height:44px; padding:0 18px; border:1px solid var(--line); border-radius:8px; background:var(--surface); font-weight:600; font-size:14px; display:inline-flex; align-items:center; justify-content:center; gap:8px; transition:transform .15s var(--ease),border-color .15s,filter .15s; }
+  .btn:hover { border-color:var(--accent); } .btn:active { transform:scale(.97); }
+  .primary { background:var(--accent); border-color:var(--accent); color:var(--on); } .primary:hover { filter:brightness(1.08); }
+
+  .wrap { max-width:1040px; margin:0 auto; padding:32px 20px 120px; }
+  h1 { font-size:clamp(30px,6vw,46px); line-height:1.1; }
+  .sub { color:var(--muted); margin:6px 0 22px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:24px; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--surface); }
+  .seg button { border:0; background:none; min-height:42px; padding:0 18px; font-weight:600; font-size:14px; color:var(--muted); transition:background .25s,color .25s; }
+  .seg button.on { background:var(--ink); color:var(--bg); }
+  .field { flex:1 1 220px; min-height:44px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); padding:0 14px; font:inherit; font-size:15px; transition:border-color .15s,box-shadow .15s; }
+  .field:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent); }
+
+  .grid { display:grid; gap:20px; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden; animation:up .35s var(--ease) backwards; transition:border-color .15s,transform .25s var(--ease); }
+  .card:hover { transform:translateY(-3px); border-color:color-mix(in srgb,var(--accent) 40%,var(--line)); }
+  .card:nth-child(2) { animation-delay:.04s; } .card:nth-child(3) { animation-delay:.08s; }
+  .photo { aspect-ratio:4/3; position:relative; overflow:hidden; }
+  .photo span { position:absolute; inset:0; transition:transform .35s var(--ease); }
+  .card:hover .photo span { transform:scale(1.04); }
+  .heart { position:absolute; top:10px; right:10px; width:44px; height:44px; border-radius:8px; border:0; background:rgba(255,255,255,.92); color:#1C1917; font-size:20px; }
+  .heart.on { color:#C2410C; animation:pop .35s var(--ease); }
+  .body { padding:14px 16px 16px; }
+  .price { font-size:27px; } .price small { font:500 14px 'Plus Jakarta Sans',sans-serif; color:var(--muted); }
+  .meta { color:var(--muted); font-size:14px; }
+  .row { display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); font-size:13px; color:var(--muted); }
+  .tag { border:1px solid var(--line); border-radius:6px; padding:5px 10px; color:var(--ink); font-weight:600; font-size:12px; }
+
+  /* Phone bottom bar: flat, square */
+  .tabs { position:fixed; inset:auto 0 0 0; z-index:5; display:none; background:var(--surface); border-top:1px solid var(--line); }
+  .tabs button { flex:1; min-height:60px; border:0; background:none; font-size:12px; font-weight:600; color:var(--muted); }
+  .tabs button.on { color:var(--accent); }
+  .tabs i { position:absolute; top:-1px; left:0; width:25%; height:2px; background:var(--accent); transition:transform .25s var(--ease); }
+
+  dialog { margin:auto auto 0; width:min(520px,100%); max-width:100%; border:0; border-top:1px solid var(--line); border-radius:12px 12px 0 0; background:var(--surface); color:var(--ink); padding:22px 20px; transition:translate .35s var(--ease),opacity .35s; }
+  dialog[open] { translate:0 0; opacity:1; @starting-style { translate:0 100%; opacity:0; } }
+  dialog::backdrop { background:rgba(20,16,12,.45); }
+  dialog h2 { font-size:24px; margin-bottom:14px; }
+
+  @keyframes up { from { opacity:0; transform:translateY(14px); } }
+  @keyframes pop { 40% { transform:scale(1.25); } }
+  @media (max-width:639px) { .links, .top .primary { display:none; } .tabs { display:flex; } .top { gap:12px; } }
+  @media (prefers-reduced-motion:reduce) { *,dialog { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+  <header class="top">
+    <span class="logo">Veed<b>Undo</b></span>
+    <nav class="links" aria-label="Main">
+      <button class="on">Browse</button><button>Post</button><button>My homes</button>
+      <i></i>
+    </nav>
+    <span class="spacer"></span>
+    <button class="btn" id="theme">Theme</button>
+    <button class="btn primary">Post your home</button>
+  </header>
+
+  <main class="wrap">
+    <h1>Homes in Ernakulam</h1>
+    <p class="sub">Preview with sample listings</p>
+    <div class="bar">
+      <div class="seg"><button class="on">Rent</button><button>Sale</button></div>
+      <input class="field" placeholder="Search by area or feature" aria-label="Search">
+      <button class="btn" id="filters">Filters</button>
+    </div>
+    <div class="grid">
+      <article class="card">
+        <div class="photo"><span style="background:linear-gradient(150deg,#D9B99B,#8C5A3C)"></span><button class="heart" aria-label="Save">♥</button></div>
+        <div class="body"><p class="price">₹12,000 <small>/month</small></p><p class="meta">2 BHK · Kakkanad</p>
+          <div class="row"><span class="tag">Owner</span><span>Posted today</span></div></div>
+      </article>
+      <article class="card">
+        <div class="photo"><span style="background:linear-gradient(150deg,#B9C4A8,#566446)"></span><button class="heart" aria-label="Save">♥</button></div>
+        <div class="body"><p class="price">₹8,500 <small>/month</small></p><p class="meta">1 BHK · Edappally</p>
+          <div class="row"><span class="tag">Broker</span><span>Posted 2d ago</span></div></div>
+      </article>
+      <article class="card">
+        <div class="photo"><span style="background:linear-gradient(150deg,#C9B7A6,#5B4A3F)"></span><button class="heart" aria-label="Save">♥</button></div>
+        <div class="body"><p class="price">₹22,000 <small>/month</small></p><p class="meta">Villa · Aluva</p>
+          <div class="row"><span class="tag">Owner</span><span>Posted 5d ago</span></div></div>
+      </article>
+    </div>
+  </main>
+
+  <nav class="tabs" aria-label="Main">
+    <i></i><button class="on">Home</button><button>Post</button><button>My homes</button><button>Account</button>
+  </nav>
+
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <h2 id="sheet-title">Filters</h2>
+    <div class="bar"><div class="seg"><button class="on">Any</button><button>Owner</button><button>Broker</button></div></div>
+    <form method="dialog"><button class="btn primary" style="width:100%">Show homes</button></form>
+  </dialog>
+
+<script>
+  const all = (s) => document.querySelectorAll(s);
+  // One active item per group; nav groups also slide their indicator
+  all('.links, .tabs, .seg').forEach((group) => {
+    const items = [...group.querySelectorAll('button')], line = group.querySelector('i');
+    items.forEach((b, i) => b.addEventListener('click', () => {
+      items.forEach((x) => x.classList.toggle('on', x === b));
+      if (line) line.style.transform = `translateX(${i * 100}%)`;
+    }));
+  });
+  all('.heart').forEach((h) => h.addEventListener('click', () => h.classList.toggle('on')));
+  theme.onclick = () => document.documentElement.classList.toggle('dark');
+  filters.onclick = () => sheet.showModal();
+</script>
+</body>
+</html>

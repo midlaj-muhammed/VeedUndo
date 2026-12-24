@@ -2,258 +2,233 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { House } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import type { Listing } from "@/lib/types";
-import { HOUSE_TYPE_LABELS, LISTING_MODE_LABELS, FURNISHING_LABELS } from "@/lib/types";
+import type { Listing, ListingWithLocation } from "@/lib/types";
+import { HOUSE_TYPE_LABELS, FURNISHING_LABELS } from "@/lib/types";
+import { isMonthly, placeText, priceText, statusLabel } from "@/lib/format";
 import { daysLeft } from "@/lib/utils";
 import type { Session } from "@supabase/supabase-js";
-import Navbar from "@/components/Navbar";
-import { motion, AnimatePresence } from "motion/react";
+import Sheet from "@/components/Sheet";
+
+type Mine = Listing & { sub_districts: ListingWithLocation["sub_districts"] | null };
+type SavedSearch = { id: string; label: string; filters: Record<string, string> };
+
+const toForm = (l: Mine) => ({
+  rent_min: String(l.rent_min), rent_max: String(l.rent_max), price: String(l.price || ""), description: l.description || "",
+  poster_phone: l.poster_phone || "", poster_whatsapp: l.poster_whatsapp || "", bedrooms: String(l.bedrooms || ""),
+  furnishing: l.furnishing || "unfurnished", area_sqft: String(l.area_sqft || ""),
+});
+
+function Row({ href, children }: { href: string | null; children: React.ReactNode }) {
+  return href ? <Link href={href} className="flex min-h-11 gap-4">{children}</Link> : <div className="flex gap-4">{children}</div>;
+}
 
 export default function Dashboard() {
-  const [listings, setListings] = useState<Listing[]>([]);
+  const [listings, setListings] = useState<Mine[]>([]);
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ rent_min: "", rent_max: "", price: "", house_type: "", description: "", poster_phone: "", poster_whatsapp: "", bedrooms: "", furnishing: "unfurnished", area_sqft: "" });
+  const [editing, setEditing] = useState<Mine | null>(null);
+  const [form, setForm] = useState<ReturnType<typeof toForm> | null>(null);
   const [saving, setSaving] = useState(false);
+  // Shown inside the sheet: the page toast sits behind a modal dialog
+  const [editError, setEditError] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
-  const [savedSearches, setSavedSearches] = useState<{ id: string; label: string; filters: Record<string, string> }[]>([]);
+  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
 
-  useEffect(() => { supabase.auth.getSession().then(({ data }) => { setSession(data.session); if (data.session?.user) { loadListings(); loadSavedSearches(data.session.user.id); } else setLoading(false); }); }, []);
-
-  async function loadSavedSearches(userId: string) {
-    const { data } = await supabase.from("saved_searches").select("id, label, filters").eq("user_id", userId).order("created_at", { ascending: false });
-    setSavedSearches((data as any[]) || []);
-  }
-
-  async function deleteSavedSearch(id: string) {
-    await supabase.from("saved_searches").delete().eq("id", id);
-    setSavedSearches(prev => prev.filter(s => s.id !== id));
-  }
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      if (!data.session) return setLoading(false);
+      loadListings();
+      supabase.from("saved_searches").select("id, label, filters").eq("user_id", data.session.user.id).order("created_at", { ascending: false })
+        .then(({ data }) => setSavedSearches((data as SavedSearch[]) || []));
+    });
+  }, []);
 
   async function loadListings() {
     // RPC, not a table query: it includes hidden statuses and the private contact columns
-    const { data, error: err } = await supabase.rpc("my_listings").order("created_at", { ascending: false });
+    const { data, error: err } = await supabase.rpc("my_listings").select("*, sub_districts(*, districts(*))").order("created_at", { ascending: false });
     if (err) setError("Failed to load listings.");
-    setListings((data as Listing[]) || []);
+    setListings((data as unknown as Mine[]) || []);
     setLoading(false);
   }
 
   function showFeedback(msg: string) { setFeedback(msg); setTimeout(() => setFeedback(""), 3000); }
 
-  async function renew(id: string) {
-    if (!session) return;
-    const res = await fetch("/api/renew", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: id }) });
-    if (res.ok) { showFeedback("Listing renewed!"); loadListings(); }
-    else { const data = await res.json(); showFeedback(data.error || "Failed to renew"); }
-  }
-  async function confirmAvailable(id: string) {
-    if (!session) return;
-    const res = await fetch("/api/confirm", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: id }) });
-    if (res.ok) { showFeedback("Listing confirmed!"); loadListings(); }
-    else { const data = await res.json(); showFeedback(data.error || "Failed to confirm"); }
-  }
-  async function markRented(id: string) {
-    if (!session) return;
-    const res = await fetch("/api/rented", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: id }) });
-    if (res.ok) { showFeedback("Marked as rented!"); loadListings(); }
-    else { const data = await res.json(); showFeedback(data.error || "Failed to mark as rented"); }
+  /** POST to an owner API route, then reload. */
+  async function act(route: string, body: object, done: string, fail = showFeedback) {
+    if (!session) return false;
+    const res = await fetch(`/api/${route}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(body) }).catch(() => null);
+    if (!res?.ok) {
+      fail((await res?.json().catch(() => null))?.error || "Something went wrong");
+      return false;
+    }
+    showFeedback(done);
+    loadListings();
+    return true;
   }
 
-  function startEdit(l: Listing) {
-    setEditingId(l.id);
-    setEditForm({ rent_min: String(l.rent_min), rent_max: String(l.rent_max), price: String(l.price || ""), house_type: l.house_type, description: l.description || "", poster_phone: l.poster_phone || "", poster_whatsapp: l.poster_whatsapp || "", bedrooms: String(l.bedrooms || ""), furnishing: l.furnishing || "unfurnished", area_sqft: String(l.area_sqft || "") });
-  }
-
-  async function saveEdit() {
-    if (!session || !editingId) return;
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editing || !form) return;
+    const sale = editing.listing_mode === "sell";
+    if (!sale && Number(form.rent_max) < Number(form.rent_min)) return setEditError("Max rent must be at least min rent");
+    setEditError("");
     setSaving(true);
-    const res = await fetch("/api/edit", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: editingId, ...editForm, rent_min: Number(editForm.rent_min), rent_max: Number(editForm.rent_max), price: editForm.price ? Number(editForm.price) : null, bedrooms: editForm.bedrooms ? Number(editForm.bedrooms) : null, furnishing: editForm.furnishing, area_sqft: editForm.area_sqft ? Number(editForm.area_sqft) : null }) });
+    const ok = await act("edit", {
+      listing_id: editing.id,
+      ...(sale ? { price: form.price ? Number(form.price) : null } : { rent_min: Number(form.rent_min), rent_max: Number(form.rent_max) }),
+      description: form.description,
+      poster_phone: form.poster_phone,
+      poster_whatsapp: form.poster_whatsapp,
+      bedrooms: form.bedrooms ? Number(form.bedrooms) : null,
+      area_sqft: form.area_sqft ? Number(form.area_sqft) : null,
+      ...(editing.property_category === "residential" ? { furnishing: form.furnishing } : {}),
+    }, "Listing updated!", setEditError);
     setSaving(false);
-    if (res.ok) { showFeedback("Listing updated!"); setEditingId(null); loadListings(); }
-    else { const data = await res.json(); showFeedback(data.error || "Failed to update"); }
+    if (ok) setEditing(null);
   }
 
-  async function deleteListing(id: string) {
-    if (!session || !confirm("Delete this listing? This cannot be undone.")) return;
-    const res = await fetch("/api/delete", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: id }) });
-    if (res.ok) { showFeedback("Listing deleted."); loadListings(); }
-    else { const data = await res.json(); showFeedback(data.error || "Failed to delete"); }
+  async function remove(id: string) {
+    if (confirm("Delete this listing? This cannot be undone.")) await act("delete", { listing_id: id }, "Listing deleted.");
   }
 
-  if (loading) return <div className="flex items-center justify-center min-h-dvh text-[var(--color-text-muted)]">Loading...</div>;
-  if (!session) return <div className="flex flex-col min-h-dvh items-center justify-center gap-4 px-4"><p className="text-[var(--color-text)]">Sign in to view your listings.</p><Link href="/auth" className="text-[var(--color-primary)] underline min-h-[44px] flex items-center">Sign in</Link></div>;
+  async function deleteSavedSearch(id: string) {
+    const { error: err } = await supabase.from("saved_searches").delete().eq("id", id);
+    if (!err) setSavedSearches((prev) => prev.filter((s) => s.id !== id));
+  }
+
+  if (loading) return <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-6"><div className="skeleton h-40" /></main>;
+  if (!session) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 px-5 py-16 text-center">
+        <h1>My homes</h1>
+        <p className="text-soft">Sign in to view your listings.</p>
+        <Link href="/auth" className="btn btn-primary btn-lg">Sign in</Link>
+      </main>
+    );
+  }
+
+  const statuses = ["All", ...new Set(listings.map(statusLabel))];
+  const shown = listings.filter((l) => statusFilter === "All" || !statuses.includes(statusFilter) || statusLabel(l) === statusFilter);
+  const field = (key: keyof ReturnType<typeof toForm>, label: string, type = "number", required = type === "number" && /^(price|rent_)/.test(key)) => (
+    <label className="block">
+      <span className="label">{label}</span>
+      <input type={type} min={0} required={required} maxLength={type === "tel" ? 15 : undefined} className="input" value={form?.[key] ?? ""} onChange={(e) => setForm((f) => f && { ...f, [key]: e.target.value })} />
+    </label>
+  );
 
   return (
-    <div className="flex flex-col min-h-dvh">
-      <Navbar />
-      <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-16">
-        <h1 className="text-3xl sm:text-4xl font-bold mb-8 text-[var(--color-text)] tracking-[-0.02em]">My Listings</h1>
-        {/* Status filter tabs */}
-        {listings.length > 0 && (
-          <div className="flex gap-2 mb-6 overflow-x-auto scrollbar-hide pb-1">
-            {[
-              { full: "All", short: "All" },
-              { full: "Active", short: "Live" },
-              { full: "Expired", short: "Exp" },
-              { full: "Flagged", short: "Flag" },
-              { full: "Rented", short: "Rented" },
-              { full: "Sold", short: "Sold" },
-            ].map(({ full, short }) => {
-              const count = full === "All" ? listings.length : listings.filter(l => l.status === full.toLowerCase()).length;
-              return (
-                <button
-                  key={full}
-                  onClick={() => setStatusFilter(full)}
-                  className={`relative px-4 py-2 text-sm font-medium rounded-full whitespace-nowrap transition-all min-h-[40px] ${
-                    statusFilter === full
-                      ? "text-white"
-                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)] bg-[var(--color-surface)] border border-[var(--color-border)]"
-                  }`}
-                >
-                  {statusFilter === full && (
-                    <motion.div
-                      layoutId="dashboard-tab"
-                      className="absolute inset-0 rounded-full bg-[var(--color-primary)]"
-                      transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                    />
+    <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-6 sm:py-10">
+      <h1 className="mb-5">My homes</h1>
+      {statuses.length > 2 && (
+        <div className="mb-5 flex gap-2 overflow-x-auto pb-1">
+          {statuses.map((s) => (
+            <button key={s} type="button" className="chip shrink-0" aria-pressed={statusFilter === s} onClick={() => setStatusFilter(s)}>
+              {s} ({s === "All" ? listings.length : listings.filter((l) => statusLabel(l) === s).length})
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <p role="alert" className="note mb-4 text-danger">{error}</p>}
+      {feedback && <p role="status" className="note rise fixed inset-x-5 bottom-20 z-50 mx-auto max-w-sm text-center font-semibold shadow-lg sm:bottom-6">{feedback}</p>}
+
+      {listings.length === 0 ? (
+        <div className="card rise px-5 py-14 text-center">
+          <h2>No homes yet</h2>
+          <p className="mb-5 mt-1 text-sm text-soft">Post one in under a minute.</p>
+          <Link href="/post" className="btn btn-primary">Post your home</Link>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {shown.map((l, i) => {
+            const open = l.status === "active" || l.status === "expired";
+            const days = daysLeft(l.expires_at);
+            return (
+              <article key={l.id} className="card rise p-4" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
+                <Row href={l.status === "active" || l.status === "rented" ? `/listing/${l.id}` : null}>
+                  {l.image_urls?.[0] ? (
+                    <img src={l.image_urls[0]} alt="" className="size-20 shrink-0 rounded-lg object-cover" />
+                  ) : (
+                    <span className="flex size-20 shrink-0 items-center justify-center rounded-lg bg-wash text-soft"><House className="size-7" aria-hidden="true" /></span>
                   )}
-                  <span className="relative z-10">
-                    <span className="hidden sm:inline">{full} ({count})</span>
-                    <span className="sm:hidden">{short} ({count})</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="price block text-xl leading-tight sm:text-2xl">{priceText(l)}{isMonthly(l) && <span className="font-sans text-sm font-medium text-soft"> /month</span>}</span>
+                    <span className="block text-sm text-soft">{HOUSE_TYPE_LABELS[l.house_type] || l.house_type}{placeText(l) ? ` · ${placeText(l)}` : ""}</span>
+                    <span className="badge mt-2">{statusLabel(l)}</span>
                   </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {error && <p className="text-[var(--color-destructive)] mb-4">{error}</p>}
-        {feedback && <div className="mb-4 rounded-xl bg-green-500/10 border border-green-500/20 px-4 py-3 text-sm text-green-600 dark:text-green-400">{feedback}</div>}
-        {listings.length === 0 ? (
-          <div className="text-center py-20 card-base rounded-2xl">
-            <svg className="w-16 h-16 mx-auto mb-4 text-[var(--color-text-dim)]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-            <p className="text-lg font-medium mb-1 text-[var(--color-text)]">No listings yet</p>
-            <p className="text-sm text-[var(--color-text-muted)] mb-6">Post your first rental listing to get started.</p>
-            <Link href="/post" className="press-effect btn btn-primary px-6 py-3">Post a Listing</Link>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            <AnimatePresence mode="popLayout">
-            {listings.filter(l => statusFilter === "All" || l.status === statusFilter.toLowerCase()).map((l) => { const days = daysLeft(l.expires_at); return (
-              <motion.div
-                key={l.id}
-                layout
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ type: "spring", stiffness: 300, damping: 25 }}
-                className="card-base rounded-2xl p-4"
-              >
-                <div className="flex items-start gap-4">
-                  {l.image_urls?.[0] && <img src={l.image_urls[0]} alt="" className="w-16 h-16 rounded-xl object-cover shrink-0" />}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[var(--color-text)]">{HOUSE_TYPE_LABELS[l.house_type as keyof typeof HOUSE_TYPE_LABELS] || l.house_type} <span className={`ml-1 text-xs font-medium rounded-full px-2 py-0.5 ${l.listing_mode === "sell" ? "bg-green-500/10 text-green-600" : "bg-[var(--color-primary)]/10 text-[var(--color-primary)]"}`}>{LISTING_MODE_LABELS[l.listing_mode || "rent"]}</span></p>
-                    <p className="text-xs text-[var(--color-text-muted)] mb-1">
-                      {l.listing_mode === "sell" && l.price ? `₹${l.price.toLocaleString("en-IN")}` : `₹${l.rent_min.toLocaleString("en-IN")}–${l.rent_max.toLocaleString("en-IN")}/mo`}
-                      {l.bedrooms ? ` · ${l.bedrooms} Bed` : ""}
-                      {l.area_sqft ? ` · ${l.area_sqft} sqft` : ""}
-                    </p>
-                    <span className={`badge ${l.status === "active" ? "badge-active" : l.status === "expired" ? "badge-expired" : l.status === "flagged" ? "badge-flagged" : l.status === "sold" ? "badge-sold" : "badge-rented"}`}>{l.status}{l.status === "active" && ` · ${days}d left`}</span>
-                    <div className="flex gap-2 flex-wrap mt-3">
-                      {(l.status === "active" || l.status === "expired") && <button onClick={() => renew(l.id)} className="btn btn-sm btn-secondary press-effect">Renew</button>}
-                      {l.status === "flagged" && <button onClick={() => confirmAvailable(l.id)} className="btn btn-sm btn-primary press-effect">Confirm</button>}
-                      {(l.status === "active" || l.status === "expired") && l.listing_mode !== "sell" && <button onClick={() => markRented(l.id)} className="btn btn-sm btn-primary press-effect">Rented</button>}
-                      {(l.status === "active" || l.status === "expired") && l.listing_mode === "sell" && <button onClick={() => markRented(l.id)} className="btn btn-sm btn-primary press-effect">Sold</button>}
-                      <button onClick={() => startEdit(l)} className="btn btn-sm btn-secondary press-effect">Edit</button>
-                      <button onClick={() => deleteListing(l.id)} className="btn btn-sm btn-destructive press-effect">Delete</button>
-                    </div>
+                </Row>
+                {l.status === "active" && <p className={`mt-3 text-lg font-bold ${days <= 3 ? "text-danger" : "text-ink"}`}>{days} day{days === 1 ? "" : "s"} left</p>}
+                {l.status === "expired" && <p className="mt-3 font-bold text-danger">Expired. Renew to show it again.</p>}
+                {l.status === "flagged" && (
+                  <div className="note mt-3">
+                    <p className="mb-2">Hidden because people reported it as unavailable.</p>
+                    <button type="button" className="btn btn-primary w-full" onClick={() => act("confirm", { listing_id: l.id }, "Listing confirmed!")}>Confirm it is still available</button>
                   </div>
+                )}
+                {open && (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button type="button" className="btn" onClick={() => act("renew", { listing_id: l.id }, "Listing renewed!")}>Renew</button>
+                    <button type="button" className="btn btn-primary" onClick={() => act("rented", { listing_id: l.id }, l.listing_mode === "sell" ? "Marked as sold!" : "Marked as rented!")}>
+                      {l.listing_mode === "sell" ? "Sold" : "Rented"}
+                    </button>
+                  </div>
+                )}
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button type="button" className="btn" onClick={() => { setEditing(l); setForm(toForm(l)); setEditError(""); }}>Edit</button>
+                  <button type="button" className="btn btn-destructive" onClick={() => remove(l.id)}>Delete</button>
                 </div>
-              </motion.div>
-            ); })}
-            </AnimatePresence>
-          </div>
-        )}
-      </main>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
-      {/* Saved Searches */}
       {savedSearches.length > 0 && (
-        <div className="mt-12">
-          <h2 className="text-xl font-bold text-[var(--color-text)] mb-4">Saved Searches</h2>
-          <div className="space-y-2">
+        <section className="mt-12">
+          <h2 className="mb-3">Saved searches</h2>
+          <ul className="card divide-y divide-line">
             {savedSearches.map((s) => (
-              <div key={s.id} className="flex items-center justify-between card-base rounded-xl px-4 py-3">
-                <Link href={`/?${new URLSearchParams(Object.entries(s.filters).filter(([, v]) => v)).toString()}`} className="text-sm font-medium text-[var(--color-text)] hover:text-[var(--color-primary)]">
-                  {s.label}
-                </Link>
-                <button onClick={() => deleteSavedSearch(s.id)} className="text-xs text-[var(--color-text-dim)] hover:text-[var(--color-destructive)] min-h-[36px]">
-                  Delete
-                </button>
-              </div>
+              <li key={s.id} className="flex items-center justify-between gap-3 px-4">
+                <Link href={`/?${new URLSearchParams(Object.entries(s.filters).filter(([, v]) => v))}`} className="flex min-h-12 flex-1 items-center font-semibold hover:text-accent">{s.label}</Link>
+                <button type="button" onClick={() => deleteSavedSearch(s.id)} className="min-h-11 text-sm text-soft hover:text-danger">Remove</button>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
 
-      {/* Edit Modal — premium treatment */}
-      {editingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4" onClick={() => setEditingId(null)} role="dialog" aria-modal="true" aria-label="Edit listing">
-          <div className="bg-[var(--color-surface)] rounded-2xl border border-[var(--color-border)] p-6 w-full max-w-md shadow-2xl" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") setEditingId(null); }}>
-            <h2 className="text-lg font-semibold text-[var(--color-text)] mb-5">Edit Listing</h2>
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1.5">Min rent</label>
-                  <input type="number" value={editForm.rent_min} onChange={(e) => setEditForm({ ...editForm, rent_min: e.target.value })} className="input" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1.5">Max rent</label>
-                  <input type="number" value={editForm.rent_max} onChange={(e) => setEditForm({ ...editForm, rent_max: e.target.value })} className="input" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1.5">Description</label>
-                <textarea value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} rows={3} className="input resize-none" placeholder="Optional description update" />
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1.5">Bedrooms</label>
-                  <input type="number" min={0} value={editForm.bedrooms} onChange={(e) => setEditForm({ ...editForm, bedrooms: e.target.value })} className="input" placeholder="e.g. 3" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1.5">Area (sqft)</label>
-                  <input type="number" min={0} value={editForm.area_sqft} onChange={(e) => setEditForm({ ...editForm, area_sqft: e.target.value })} className="input" placeholder="e.g. 1200" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1.5">Furnishing</label>
-                  <select value={editForm.furnishing} onChange={(e) => setEditForm({ ...editForm, furnishing: e.target.value })} className="input">
-                    <option value="unfurnished">Unfurnished</option>
-                    <option value="semi_furnished">Semi-Furnished</option>
-                    <option value="furnished">Furnished</option>
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1.5">Phone</label>
-                  <input type="tel" value={editForm.poster_phone} onChange={(e) => setEditForm({ ...editForm, poster_phone: e.target.value })} className="input" placeholder="Optional" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1.5">WhatsApp</label>
-                  <input type="tel" value={editForm.poster_whatsapp} onChange={(e) => setEditForm({ ...editForm, poster_whatsapp: e.target.value })} className="input" placeholder="Optional" />
-                </div>
-              </div>
+      <Sheet open={!!editing} onClose={() => setEditing(null)} title="Edit listing">
+        {editing && (
+          <form onSubmit={saveEdit} className="space-y-4">
+            {editing.listing_mode === "sell" ? field("price", "Price (₹)") : (
+              <div className="grid grid-cols-2 gap-3">{field("rent_min", "Min rent (₹)")}{field("rent_max", "Max rent (₹)")}</div>
+            )}
+            <label className="block">
+              <span className="label">Description</span>
+              <textarea rows={3} maxLength={2000} className="input" value={form?.description ?? ""} onChange={(e) => setForm((f) => f && { ...f, description: e.target.value })} />
+            </label>
+            <div className="grid grid-cols-2 gap-3">{field("bedrooms", "Bedrooms")}{field("area_sqft", "Area (sq ft)")}</div>
+            {editing.property_category === "residential" && (
+              <label className="block">
+                <span className="label">Furnishing</span>
+                <select aria-label="Furnishing" className="input" value={form?.furnishing} onChange={(e) => setForm((f) => f && { ...f, furnishing: e.target.value as keyof typeof FURNISHING_LABELS })}>
+                  {Object.entries(FURNISHING_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+            )}
+            <div className="grid grid-cols-2 gap-3">{field("poster_whatsapp", "WhatsApp", "tel")}{field("poster_phone", "Phone", "tel")}</div>
+            {editError && <p role="alert" className="note text-danger">{editError}</p>}
+            <div className="flex gap-3 pt-2">
+              <button type="button" className="btn btn-lg flex-1" onClick={() => setEditing(null)}>Cancel</button>
+              <button type="submit" disabled={saving} className="btn btn-primary btn-lg flex-1">{saving ? "Saving..." : "Save"}</button>
             </div>
-            <div className="flex gap-3 mt-6">
-              <button onClick={() => setEditingId(null)} className="flex-1 btn btn-secondary">Cancel</button>
-              <button onClick={saveEdit} disabled={saving} className="flex-1 btn btn-primary">{saving ? "Saving..." : "Save"}</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+          </form>
+        )}
+      </Sheet>
+    </main>
   );
 }
