@@ -5,6 +5,12 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import Navbar from "@/components/Navbar";
 
+// Same-site paths only, so ?next= cannot send the user elsewhere
+function nextPath() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && new URL(next, window.location.origin).origin === window.location.origin ? next : "/dashboard";
+}
+
 export default function AuthPage() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
@@ -31,10 +37,10 @@ export default function AuthPage() {
 
     // Email confirmation disabled — session created immediately
     if (data.session) {
-      window.location.href = "/dashboard";
+      window.location.href = nextPath();
     } else {
       // Fallback: email confirmation might still be on
-      window.location.href = "/dashboard";
+      window.location.href = nextPath();
     }
   }
 
@@ -44,7 +50,7 @@ export default function AuthPage() {
     const { error: err } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (err) setError(err.message);
-    else window.location.href = "/dashboard";
+    else window.location.href = nextPath();
   }
 
   async function handleForgotPassword() {

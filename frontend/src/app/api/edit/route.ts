@@ -1,30 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { ownerRequest } from "@/lib/owner";
+import { HOUSE_TYPE_LABELS } from "@/lib/types";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-const HOUSE_TYPES = ["1bhk", "2bhk", "3bhk", "villa", "studio", "other"];
+const HOUSE_TYPES = Object.keys(HOUSE_TYPE_LABELS);
 
 export async function POST(req: NextRequest) {
-  if (!supabaseUrl || !supabaseKey) {
-    return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
-  }
-
-  const auth = req.headers.get("authorization")?.replace("Bearer ", "");
-  if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const supabase = createClient(supabaseUrl, supabaseKey);
-
-  const { data: { user }, error: authErr } = await supabase.auth.getUser(auth);
-  if (authErr || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const body = await req.json();
-  const { listing_id, rent_min, rent_max, price, house_type, description, poster_phone, poster_whatsapp, bedrooms, furnishing, area_sqft, plot_area_acres, road_frontage_ft, zoning, built_up_sqft, floor_number, parking } = body;
-
-  if (!listing_id || typeof listing_id !== "string") {
-    return NextResponse.json({ error: "listing_id required" }, { status: 400 });
-  }
+  const owner = await ownerRequest(req);
+  if ("error" in owner) return owner.error;
+  const { db, listing, body } = owner;
+  const { rent_min, rent_max, price, house_type, description, poster_phone, poster_whatsapp, bedrooms, furnishing, area_sqft, plot_area_acres, road_frontage_ft, zoning, built_up_sqft, floor_number, parking } = body;
 
   // Validate editable fields
   const update: Record<string, unknown> = {};
@@ -98,12 +82,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No fields to update" }, { status: 400 });
   }
 
-  // RLS ensures poster_email matches auth.email()
-  const { error: updateErr } = await supabase
-    .from("listings")
-    .update(update)
-    .eq("id", listing_id)
-    .eq("poster_email", user.email!);
+  const { error: updateErr } = await db.from("listings").update(update).eq("id", listing.id);
 
   if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
 

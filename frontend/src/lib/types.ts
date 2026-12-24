@@ -47,7 +47,12 @@ export interface Listing {
   source_url: string | null;
 }
 
-export interface ListingWithLocation extends Listing {
+/** Columns the public roles may read. Keep in step with the grant in supabase/phase7-security.sql. */
+export const LISTING_COLUMNS =
+  "id, sub_district_id, listing_mode, property_category, house_type, poster_type, status, rent_min, rent_max, price, description, bedrooms, furnishing, area_sqft, plot_area_acres, road_frontage_ft, zoning, built_up_sqft, floor_number, parking, verified_owner, flag_threshold, quality_score, flag_count, image_urls, source, source_url, expires_at, renewed_at, rented_at, created_at";
+
+// Public queries never return the contact columns
+export interface ListingWithLocation extends Omit<Listing, "poster_email" | "poster_phone" | "poster_whatsapp"> {
   sub_districts: SubDistrict & { districts: District };
 }
 

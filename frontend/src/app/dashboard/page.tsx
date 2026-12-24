@@ -22,7 +22,7 @@ export default function Dashboard() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [savedSearches, setSavedSearches] = useState<{ id: string; label: string; filters: Record<string, string> }[]>([]);
 
-  useEffect(() => { supabase.auth.getSession().then(({ data }) => { setSession(data.session); if (data.session?.user?.email) { loadListings(data.session.user.email); loadSavedSearches(data.session.user.id); } else setLoading(false); }); }, []);
+  useEffect(() => { supabase.auth.getSession().then(({ data }) => { setSession(data.session); if (data.session?.user) { loadListings(); loadSavedSearches(data.session.user.id); } else setLoading(false); }); }, []);
 
   async function loadSavedSearches(userId: string) {
     const { data } = await supabase.from("saved_searches").select("id, label, filters").eq("user_id", userId).order("created_at", { ascending: false });
@@ -34,8 +34,9 @@ export default function Dashboard() {
     setSavedSearches(prev => prev.filter(s => s.id !== id));
   }
 
-  async function loadListings(email: string) {
-    const { data, error: err } = await supabase.from("listings").select("id, rent_min, rent_max, price, house_type, poster_type, status, listing_mode, property_category, bedrooms, furnishing, area_sqft, plot_area_acres, road_frontage_ft, zoning, built_up_sqft, floor_number, parking, expires_at, created_at, image_urls").eq("poster_email", email).order("created_at", { ascending: false });
+  async function loadListings() {
+    // RPC, not a table query: it includes hidden statuses and the private contact columns
+    const { data, error: err } = await supabase.rpc("my_listings").order("created_at", { ascending: false });
     if (err) setError("Failed to load listings.");
     setListings((data as Listing[]) || []);
     setLoading(false);
@@ -46,19 +47,19 @@ export default function Dashboard() {
   async function renew(id: string) {
     if (!session) return;
     const res = await fetch("/api/renew", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: id }) });
-    if (res.ok) { showFeedback("Listing renewed!"); if (session.user?.email) loadListings(session.user.email); }
+    if (res.ok) { showFeedback("Listing renewed!"); loadListings(); }
     else { const data = await res.json(); showFeedback(data.error || "Failed to renew"); }
   }
   async function confirmAvailable(id: string) {
     if (!session) return;
     const res = await fetch("/api/confirm", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: id }) });
-    if (res.ok) { showFeedback("Listing confirmed!"); if (session.user?.email) loadListings(session.user.email); }
+    if (res.ok) { showFeedback("Listing confirmed!"); loadListings(); }
     else { const data = await res.json(); showFeedback(data.error || "Failed to confirm"); }
   }
   async function markRented(id: string) {
     if (!session) return;
     const res = await fetch("/api/rented", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: id }) });
-    if (res.ok) { showFeedback("Marked as rented!"); if (session.user?.email) loadListings(session.user.email); }
+    if (res.ok) { showFeedback("Marked as rented!"); loadListings(); }
     else { const data = await res.json(); showFeedback(data.error || "Failed to mark as rented"); }
   }
 
@@ -72,14 +73,14 @@ export default function Dashboard() {
     setSaving(true);
     const res = await fetch("/api/edit", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: editingId, ...editForm, rent_min: Number(editForm.rent_min), rent_max: Number(editForm.rent_max), price: editForm.price ? Number(editForm.price) : null, bedrooms: editForm.bedrooms ? Number(editForm.bedrooms) : null, furnishing: editForm.furnishing, area_sqft: editForm.area_sqft ? Number(editForm.area_sqft) : null }) });
     setSaving(false);
-    if (res.ok) { showFeedback("Listing updated!"); setEditingId(null); if (session.user?.email) loadListings(session.user.email); }
+    if (res.ok) { showFeedback("Listing updated!"); setEditingId(null); loadListings(); }
     else { const data = await res.json(); showFeedback(data.error || "Failed to update"); }
   }
 
   async function deleteListing(id: string) {
     if (!session || !confirm("Delete this listing? This cannot be undone.")) return;
     const res = await fetch("/api/delete", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ listing_id: id }) });
-    if (res.ok) { showFeedback("Listing deleted."); if (session.user?.email) loadListings(session.user.email); }
+    if (res.ok) { showFeedback("Listing deleted."); loadListings(); }
     else { const data = await res.json(); showFeedback(data.error || "Failed to delete"); }
   }
 
@@ -162,7 +163,7 @@ export default function Dashboard() {
                     </p>
                     <span className={`badge ${l.status === "active" ? "badge-active" : l.status === "expired" ? "badge-expired" : l.status === "flagged" ? "badge-flagged" : l.status === "sold" ? "badge-sold" : "badge-rented"}`}>{l.status}{l.status === "active" && ` · ${days}d left`}</span>
                     <div className="flex gap-2 flex-wrap mt-3">
-                      {l.status === "active" && <button onClick={() => renew(l.id)} className="btn btn-sm btn-secondary press-effect">Renew</button>}
+                      {(l.status === "active" || l.status === "expired") && <button onClick={() => renew(l.id)} className="btn btn-sm btn-secondary press-effect">Renew</button>}
                       {l.status === "flagged" && <button onClick={() => confirmAvailable(l.id)} className="btn btn-sm btn-primary press-effect">Confirm</button>}
                       {(l.status === "active" || l.status === "expired") && l.listing_mode !== "sell" && <button onClick={() => markRented(l.id)} className="btn btn-sm btn-primary press-effect">Rented</button>}
                       {(l.status === "active" || l.status === "expired") && l.listing_mode === "sell" && <button onClick={() => markRented(l.id)} className="btn btn-sm btn-primary press-effect">Sold</button>}

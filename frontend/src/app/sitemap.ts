@@ -21,12 +21,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Dynamic listing pages
   const { data: listings } = await supabase
     .from("listings")
-    .select("id, updated_at, created_at")
+    .select("id, created_at")
     .eq("status", "active");
 
   const listingPages: MetadataRoute.Sitemap = (listings || []).map((l) => ({
     url: `${baseUrl}/listing/${l.id}`,
-    lastModified: new Date(l.updated_at || l.created_at),
+    lastModified: new Date(l.created_at),
     changeFrequency: "weekly" as const,
     priority: 0.8,
   }));

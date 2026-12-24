@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import { supabase } from "@/lib/supabase";
+import { expiresAt } from "@/lib/utils";
 import type { District, SubDistrict, HouseType, PosterType, ListingMode, Furnishing } from "@/lib/types";
 import { HOUSE_TYPE_LABELS, RENT_HOUSE_TYPES, SELL_HOUSE_TYPES, FURNISHING_LABELS, CATEGORY_HOUSE_TYPES } from "@/lib/types";
 
@@ -265,7 +266,7 @@ export default function PostForm() {
         floor_number: floorNumber ? parseInt(floorNumber) : null,
         parking: parking || null,
         image_urls: urls,
-        expires_at: new Date(Date.now() + (listingMode === "sell" ? 90 : 10) * 24 * 60 * 60 * 1000).toISOString(),
+        expires_at: expiresAt(listingMode),
       });
       if (insertError) throw insertError;
       setSuccess(true);

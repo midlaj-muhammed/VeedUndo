@@ -1,43 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { ownerRequest } from "@/lib/owner";
 
 export async function POST(request: NextRequest) {
-  const authHeader = request.headers.get("authorization");
-  if (!authHeader) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const owner = await ownerRequest(request);
+  if ("error" in owner) return owner.error;
+  const { db, listing } = owner;
+
+  // Rented listings are public, so a flagged one must be confirmed first
+  if (listing.status !== "active" && listing.status !== "expired") {
+    return NextResponse.json({ error: `A ${listing.status} listing cannot be marked` }, { status: 409 });
   }
 
-  const token = authHeader.replace("Bearer ", "");
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
-
-  const { data: { user }, error } = await supabase.auth.getUser(token);
-  if (error || !user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const { listing_id } = await request.json();
-
-  if (!listing_id) {
-    return NextResponse.json({ error: "Missing listing_id" }, { status: 400 });
-  }
-
-  const adminSupabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-
-  const { error: updateError } = await adminSupabase
+  const { error } = await db
     .from("listings")
     .update({ status: "rented", rented_at: new Date().toISOString() })
-    .eq("id", listing_id)
-    .eq("poster_email", user.email);
-
-  if (updateError) {
-    return NextResponse.json({ error: updateError.message }, { status: 400 });
-  }
+    .eq("id", listing.id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   return NextResponse.json({ success: true });
 }

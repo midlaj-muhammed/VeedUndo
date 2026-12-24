@@ -27,7 +27,7 @@ export default function TermsPage() {
             <li>Only post properties you own or have authority to rent.</li>
             <li>Listings must include accurate information (rent, location, photos).</li>
             <li>No fake listings, spam, or duplicate postings.</li>
-            <li>Listings expire after 7 days and can be renewed from your Dashboard.</li>
+            <li>Rent listings expire after 10 days and sale listings after 90 days. Both can be renewed from your Dashboard.</li>
           </ul>
 
           <h2 className="text-xl font-bold text-[var(--color-text)] pt-2">User accounts</h2>

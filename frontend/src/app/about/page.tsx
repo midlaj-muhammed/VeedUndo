@@ -29,7 +29,7 @@ export default function AboutPage() {
           </ol>
           <h2 className="text-2xl font-bold text-[var(--color-text)] pt-4">For owners</h2>
           <p>
-            List your property for free. No hidden charges. Listings stay live for 7 days and can be renewed anytime. Mark as rented when you find a tenant.
+            List your property for free. No hidden charges. Rentals stay live for 10 days and sales for 90, and can be renewed anytime. Mark as rented when you find a tenant.
           </p>
         </div>
       </main>

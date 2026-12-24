@@ -33,7 +33,7 @@ export default function PrivacyPage() {
 
           <h2 className="text-xl font-bold text-[var(--color-text)] pt-2">Data storage</h2>
           <p>
-            Your data is stored securely on Supabase (hosted on AWS). Photos are stored in Supabase Storage. We do not sell or share your personal data with third parties.
+            Your data is stored securely on Supabase (hosted on AWS). Photos are stored in Cloudflare R2. We do not sell or share your personal data with third parties.
           </p>
 
           <h2 className="text-xl font-bold text-[var(--color-text)] pt-2">Listing visibility</h2>

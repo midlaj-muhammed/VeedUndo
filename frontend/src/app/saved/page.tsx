@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import Navbar from "@/components/Navbar";
 import ListingCard, { ListingCardSkeleton } from "@/components/ListingCard";
-import type { ListingWithLocation } from "@/lib/types";
+import { LISTING_COLUMNS, type ListingWithLocation } from "@/lib/types";
 
 export default function SavedPage() {
   const [listings, setListings] = useState<ListingWithLocation[]>([]);
@@ -27,10 +27,10 @@ export default function SavedPage() {
       const ids = saves.map(s => s.listing_id);
       const { data } = await supabase
         .from("listings")
-        .select("*, sub_districts(*, districts(*))")
+        .select(`${LISTING_COLUMNS}, sub_districts(*, districts(*))`)
         .in("id", ids);
 
-      setListings((data as ListingWithLocation[]) || []);
+      setListings((data as unknown as ListingWithLocation[]) || []);
       setLoading(false);
     })();
   }, [router]);

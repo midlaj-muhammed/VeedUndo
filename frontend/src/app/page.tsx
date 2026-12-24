@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import type { ListingWithLocation, District } from "@/lib/types";
+import { LISTING_COLUMNS, type ListingWithLocation, type District } from "@/lib/types";
 import { getRecentlyViewed } from "@/lib/utils";
 import BrowseFilters from "@/components/BrowseFilters";
 import ListingCard, { ListingCardSkeleton } from "@/components/ListingCard";
@@ -25,9 +25,9 @@ export default function Home() {
     // Fetch recently viewed listings
     const recentIds = getRecentlyViewed();
     if (recentIds.length > 0) {
-      supabase.from("listings").select("*, sub_districts!inner(*, districts!inner(*))").in("id", recentIds).eq("status", "active").then(({ data }) => {
+      supabase.from("listings").select(`${LISTING_COLUMNS}, sub_districts!inner(*, districts!inner(*))`).in("id", recentIds).eq("status", "active").then(({ data }) => {
         if (data) {
-          const ordered = recentIds.map(id => data.find(l => l.id === id)).filter(Boolean) as ListingWithLocation[];
+          const ordered = recentIds.map(id => data.find(l => l.id === id)).filter(Boolean) as unknown as ListingWithLocation[];
           setRecentListings(ordered);
         }
       });
@@ -43,7 +43,7 @@ export default function Home() {
 
   async function fetchListings(offset: number) {
     const cutoffISO = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    let query = supabase.from("listings").select("*, sub_districts!inner(*, districts!inner(*))").or(`status.eq.active,and(status.eq.rented,rented_at.gte.${cutoffISO})`);
+    let query = supabase.from("listings").select(`${LISTING_COLUMNS}, sub_districts!inner(*, districts!inner(*))`).or(`status.eq.active,and(status.eq.rented,rented_at.gte.${cutoffISO})`);
     if (filters.listingMode) query = query.eq("listing_mode", filters.listingMode);
     if (filters.propertyCategory) query = query.eq("property_category", filters.propertyCategory);
     if (filters.subDistrictId) query = query.eq("sub_district_id", filters.subDistrictId);
@@ -64,7 +64,7 @@ export default function Home() {
     const { data, error: err } = await query;
     if (err) { console.error("Supabase query error:", err.message, err.details, err.hint); setError("Failed to load listings."); setListings([]); }
     else {
-      const rows = (data as ListingWithLocation[]) || [];
+      const rows = (data as unknown as ListingWithLocation[]) || [];
       setListings(offset === 0 ? rows : (prev) => [...prev, ...rows]);
       setHasMore(rows.length === PAGE_SIZE);
     }
